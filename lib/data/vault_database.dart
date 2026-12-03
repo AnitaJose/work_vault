@@ -19,7 +19,10 @@ class CipherUnavailableException implements Exception {
 }
 
 class VaultDatabase {
-  VaultDatabase._(this.db);
+  VaultDatabase._(this.db, this.path);
+
+  /// The vault file on disk (needed for backups).
+  final String path;
 
   /// The raw connection. Later milestones add a proper data layer on top.
   final Database db;
@@ -82,7 +85,7 @@ class VaultDatabase {
 
       // Bring the structure up to date (creates the tables on a new vault).
       migrate(db);
-      return VaultDatabase._(db);
+      return VaultDatabase._(db, path);
     } catch (_) {
       db.close();
       rethrow;

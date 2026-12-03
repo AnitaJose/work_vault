@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import '../data/backup.dart';
 import '../data/vault_database.dart';
 
 enum SessionState { noVault, locked, unlocked }
@@ -40,6 +41,23 @@ class VaultSession extends ChangeNotifier {
   void unlock(String password) {
     _vault = VaultDatabase.open(path, password);
     _set(SessionState.unlocked);
+  }
+
+  /// Copies the open vault into [dir]; returns the backup's path.
+  String backup(String dir) => createBackup(_vault!, dir);
+
+  /// Replaces the vault with a backup (which has its own password).
+  /// Nothing changes unless the backup opens with [backupPassword]. Afterwards
+  /// the app is locked, so you unlock with the backup's password.
+  void restore(String backupPath, String backupPassword) {
+    final prepared = prepareRestore(path, backupPath, backupPassword);
+    _vault?.close();
+    _vault = null;
+    try {
+      commitRestore(path, prepared);
+    } finally {
+      _set(File(path).existsSync() ? SessionState.locked : SessionState.noVault);
+    }
   }
 
   void lock() {

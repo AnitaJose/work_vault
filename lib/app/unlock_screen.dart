@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../data/vault_database.dart';
+import 'backup_dialog.dart';
 import 'vault_session.dart';
 
 const minPasswordLength = 8;
@@ -167,6 +168,16 @@ class _UnlockScreenState extends State<UnlockScreen> {
                         )
                       : Text(create ? 'Create vault' : 'Unlock'),
                 ),
+                if (create) ...[
+                  const SizedBox(height: 8),
+                  TextButton(
+                    key: const Key('restore-first-run'),
+                    onPressed: _busy
+                        ? null
+                        : () => showRestoreDialog(context, widget.session),
+                    child: const Text('Restore from a backup instead…'),
+                  ),
+                ],
               ],
             ),
           ),

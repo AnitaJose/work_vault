@@ -102,7 +102,7 @@ void main() {
     expect(find.text('demo-fake-password-1'), findsNothing);
   });
 
-  testWidgets('copy buttons copy commands and hosts; no password copy',
+  testWidgets('copy buttons copy commands and hosts',
       (t) async {
     await start(t);
     await t.tap(find.text('Demo 502 Bad Gateway'));
@@ -117,7 +117,6 @@ void main() {
     await t.tap(find.byTooltip('Copy Host'));
     await t.pump();
     expect(copied.last, '192.0.2.10');
-    expect(find.byTooltip('Copy Password'), findsNothing);
     await t.pump(const Duration(seconds: 2));
   });
 

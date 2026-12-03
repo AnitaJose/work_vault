@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/models.dart';
 import 'browser_controller.dart';
+import 'clipboard_guard.dart';
 import 'labels.dart';
 import 'theme.dart';
 
@@ -18,6 +19,19 @@ Future<void> copyText(BuildContext context, String text) async {
         content: Text('Copied'), duration: Duration(milliseconds: 1500)));
 }
 
+/// Copies a password or key; it is cleared from the clipboard again later.
+Future<void> copySecret(
+    BuildContext context, ClipboardGuard guard, String text) async {
+  await guard.copySecret(text);
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(
+        content: Text(
+            'Copied. Clipboard clears in ${guard.clearAfter.inSeconds} s.'),
+        duration: const Duration(seconds: 3)));
+}
+
 void _openStub(BuildContext context) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
@@ -30,11 +44,13 @@ class EntryDetail extends StatelessWidget {
     super.key,
     required this.entry,
     required this.controller,
+    required this.clipboard,
     required this.onEdit,
     required this.onDelete,
   });
   final Entry entry;
   final BrowserController controller;
+  final ClipboardGuard clipboard;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
@@ -92,7 +108,8 @@ class EntryDetail extends StatelessWidget {
               if (_has(e.steps)) _TextBlock('Steps', e.steps!),
               if (e.logins.isNotEmpty) ...[
                 _heading(context, 'Logins'),
-                for (final l in e.logins) _LoginCard(login: l),
+                for (final l in e.logins)
+                  _LoginCard(login: l, clipboard: clipboard),
               ],
               if (e.commands.isNotEmpty) ...[
                 _heading(context, 'Commands'),
@@ -243,8 +260,9 @@ class _CommandBox extends StatelessWidget {
 }
 
 class _LoginCard extends StatefulWidget {
-  const _LoginCard({required this.login});
+  const _LoginCard({required this.login, required this.clipboard});
   final Login login;
+  final ClipboardGuard clipboard;
 
   @override
   State<_LoginCard> createState() => _LoginCardState();
@@ -279,7 +297,15 @@ class _LoginCardState extends State<_LoginCard> {
               'Password',
               Text(_show ? l.secret! : _mask,
                   style: const TextStyle(fontFamily: monoFont)),
-              reveal: IconButton(
+              reveal: Row(mainAxisSize: MainAxisSize.min, children: [
+                IconButton(
+                  key: Key('copy-secret-${l.id}'),
+                  tooltip: 'Copy password',
+                  icon: const Icon(Icons.copy, size: 18),
+                  onPressed: () =>
+                      copySecret(context, widget.clipboard, l.secret!),
+                ),
+                IconButton(
                 key: Key('reveal-${l.id}'),
                 tooltip: _show ? 'Hide password' : 'Show password',
                 icon: Icon(
@@ -287,6 +313,7 @@ class _LoginCardState extends State<_LoginCard> {
                     size: 18),
                 onPressed: () => setState(() => _show = !_show),
               ),
+              ]),
             ),
           if (l.remark != null && l.remark!.isNotEmpty)
             Padding(

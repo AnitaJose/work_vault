@@ -46,3 +46,14 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Never commit vaults, backups or personal notes
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.vault
+*.bak
+backups/
+.env
+.claude/settings.local.json

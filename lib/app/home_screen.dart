@@ -6,7 +6,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/models.dart';
 import '../data/vault_repository.dart';
+import 'backup_dialog.dart';
 import 'browser_controller.dart';
+import 'clipboard_guard.dart';
 import 'demo_data.dart';
 import 'entry_detail.dart';
 import 'entry_form.dart';
@@ -15,8 +17,14 @@ import 'theme.dart';
 import 'vault_session.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, required this.session, this.seedDemo = false});
+  const HomeScreen({
+    super.key,
+    required this.session,
+    required this.clipboard,
+    this.seedDemo = false,
+  });
   final VaultSession session;
+  final ClipboardGuard clipboard;
   final bool seedDemo;
 
   @override
@@ -177,6 +185,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             key: ValueKey(_c.selected!.id),
                             entry: _c.selected!,
                             controller: _c,
+                            clipboard: widget.clipboard,
                             onEdit: () => _openForm(entry: _c.selected),
                             onDelete: () => _delete(_c.selected!),
                           ),
@@ -222,12 +231,9 @@ class _Sidebar extends StatelessWidget {
           ]),
         ),
         const Divider(height: 1),
-        _item(context, 'Back up', Icons.backup_outlined, false, () {
-          ScaffoldMessenger.of(context)
-            ..hideCurrentSnackBar()
-            ..showSnackBar(const SnackBar(
-                content: Text('Backup arrives in Milestone 6.')));
-        }),
+        _item(context, 'Back up', Icons.backup_outlined, false,
+            () => showBackupDialog(context, session),
+            key: const Key('backup')),
         _item(context, 'Lock', Icons.lock_outline, false, session.lock,
             key: const Key('lock')),
         const SizedBox(height: 8),
