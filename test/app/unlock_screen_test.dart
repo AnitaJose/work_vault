@@ -25,6 +25,9 @@ void main() {
   });
 
   Future<void> start(WidgetTester t) async {
+    t.view.physicalSize = const Size(1400, 900);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
     await t.pumpWidget(WorkVaultApp(session: session));
   }
 
@@ -72,7 +75,7 @@ void main() {
     await type(t, 'password', _pw);
     await type(t, 'confirm', _pw);
     await submit(t);
-    expect(find.text('Vault unlocked'), findsOneWidget);
+    expect(find.byKey(const Key('search')), findsOneWidget);
     expect(File(path).existsSync(), isTrue);
 
     await t.tap(find.byKey(const Key('lock')));
@@ -85,11 +88,11 @@ void main() {
     await submit(t);
     expect(error(t), 'Wrong password.');
     expect(fieldText(t, 'password'), isEmpty); // cleared after the attempt
-    expect(find.text('Vault unlocked'), findsNothing);
+    expect(find.byKey(const Key('search')), findsNothing);
 
     await type(t, 'password', _pw);
     await submit(t);
-    expect(find.text('Vault unlocked'), findsOneWidget);
+    expect(find.byKey(const Key('search')), findsOneWidget);
     expect(session.vault, isNotNull);
   });
 
