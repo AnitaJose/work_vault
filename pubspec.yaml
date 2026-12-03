@@ -67,6 +67,10 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  # The window icon (also loaded by linux/runner/my_application.cc).
+  assets:
+    - assets/icon/app_icon.png
+
   # Fonts are bundled (copied from the Ubuntu font package, licence next to
   # them), so the app never fetches anything from the network.
   fonts:
