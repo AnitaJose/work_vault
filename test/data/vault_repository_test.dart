@@ -184,6 +184,24 @@ void main() {
       expect(repo.listTags(), ['linux', 'prod']);
     });
 
+    test('projects and tags nobody uses any more are removed', () {
+      final a = repo.saveEntry(server()); // Dummy Project, tags prod+linux
+      final b = repo.saveEntry(Entry(
+          type: EntryType.note, title: 'n', projectName: 'Dummy Project',
+          tags: ['prod']));
+      // Move entry a elsewhere: project and 'prod' are still used by b.
+      repo.saveEntry(Entry(
+          id: a, type: EntryType.server, title: 's', projectName: 'Other'));
+      expect(repo.listProjects().map((x) => x.name),
+          ['Dummy Project', 'Other']);
+      expect(repo.listTags(), ['prod']); // 'linux' went with entry a's edit
+      repo.deleteEntry(b);
+      expect(repo.listProjects().map((x) => x.name), ['Other']);
+      expect(repo.listTags(), isEmpty);
+      repo.deleteEntry(a);
+      expect(repo.listProjects(), isEmpty);
+    });
+
     test('tags are case-insensitive and de-duplicated', () {
       final id = repo.saveEntry(Entry(
           type: EntryType.note, title: 't', tags: ['Prod', 'prod', ' ']));

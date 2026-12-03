@@ -9,6 +9,7 @@ import '../data/vault_repository.dart';
 import 'browser_controller.dart';
 import 'demo_data.dart';
 import 'entry_detail.dart';
+import 'entry_form.dart';
 import 'labels.dart';
 import 'theme.dart';
 import 'vault_session.dart';
@@ -22,11 +23,21 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
+/// A request to show the form: edit [entry], or create a new one.
+class _FormRequest {
+  const _FormRequest({this.entry, required this.type, this.project});
+  final Entry? entry;
+  final EntryType type;
+  final String? project;
+}
+
 class _HomeScreenState extends State<HomeScreen> {
   late final BrowserController _c;
   final _searchFocus = FocusNode();
   final _searchText = TextEditingController();
   Timer? _debounce;
+  _FormRequest? _form; // non-null while the add/edit form is showing
+  bool _dirty = false; // does the form have unsaved changes?
 
   @override
   void initState() {
@@ -67,11 +78,58 @@ class _HomeScreenState extends State<HomeScreen> {
         TextSelection(baseOffset: 0, extentOffset: _searchText.text.length);
   }
 
-  void _newEntry() {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(
-          content: Text('The add form arrives in Milestone 5.')));
+  /// If the form has unsaved changes, ask before throwing them away.
+  Future<bool> _confirmLeave() async {
+    if (_form == null || !_dirty) return true;
+    final ok = await confirmDiscard(context);
+    return ok && mounted;
+  }
+
+  void _closeForm() => setState(() {
+        _form = null;
+        _dirty = false;
+      });
+
+  Future<void> _openForm({Entry? entry}) async {
+    if (!await _confirmLeave()) return;
+    setState(() {
+      _dirty = false;
+      _form = _FormRequest(
+        entry: entry,
+        type: entry?.type ?? _c.type ?? EntryType.server,
+        project: entry?.projectName ?? _c.project,
+      );
+    });
+  }
+
+  Future<void> _selectEntry(int id) async {
+    if (!await _confirmLeave()) return;
+    _closeForm();
+    _c.select(id);
+  }
+
+  Future<void> _delete(Entry e) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete "${e.title}"?'),
+        content: const Text(
+            'This also removes its logins and commands. It cannot be undone.'),
+        actions: [
+          TextButton(
+            key: const Key('cancel-delete'),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('confirm-delete'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) _c.deleteEntry(e.id!);
   }
 
   @override
@@ -79,7 +137,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyK, control: true): _focusSearch,
-        const SingleActivator(LogicalKeyboardKey.keyN, control: true): _newEntry,
+        const SingleActivator(LogicalKeyboardKey.keyN, control: true): _openForm,
       },
       child: Focus(
         autofocus: true,
@@ -96,17 +154,32 @@ class _HomeScreenState extends State<HomeScreen> {
                   searchFocus: _searchFocus,
                   searchText: _searchText,
                   onChanged: _onSearchChanged,
+                  onSelect: _selectEntry,
+                  onNew: _openForm,
                 ),
               ),
               const VerticalDivider(width: 1),
               Expanded(
-                child: _c.selected == null
-                    ? const Center(child: Text('Select an entry'))
-                    : EntryDetail(
-                        key: ValueKey(_c.selected!.id),
-                        entry: _c.selected!,
+                child: _form != null
+                    ? EntryForm(
+                        key: ObjectKey(_form),
                         controller: _c,
-                      ),
+                        entry: _form!.entry,
+                        initialType: _form!.type,
+                        initialProject: _form!.project,
+                        onSaved: _closeForm,
+                        onCancel: _closeForm,
+                        onDirty: (v) => _dirty = v,
+                      )
+                    : _c.selected == null
+                        ? const Center(child: Text('Select an entry'))
+                        : EntryDetail(
+                            key: ValueKey(_c.selected!.id),
+                            entry: _c.selected!,
+                            controller: _c,
+                            onEdit: () => _openForm(entry: _c.selected),
+                            onDelete: () => _delete(_c.selected!),
+                          ),
               ),
             ]),
           ),
@@ -193,11 +266,15 @@ class _ResultsPane extends StatelessWidget {
     required this.searchFocus,
     required this.searchText,
     required this.onChanged,
+    required this.onSelect,
+    required this.onNew,
   });
   final BrowserController c;
   final FocusNode searchFocus;
   final TextEditingController searchText;
   final ValueChanged<String> onChanged;
+  final ValueChanged<int> onSelect;
+  final VoidCallback onNew;
 
   @override
   Widget build(BuildContext context) {
@@ -205,17 +282,28 @@ class _ResultsPane extends StatelessWidget {
     return Column(children: [
       Padding(
         padding: const EdgeInsets.all(12),
-        child: TextField(
-          key: const Key('search'),
-          controller: searchText,
-          focusNode: searchFocus,
-          onChanged: onChanged,
-          decoration: const InputDecoration(
-            hintText: 'Search (Ctrl+K)',
-            prefixIcon: Icon(Icons.search),
-            isDense: true,
+        child: Row(children: [
+          Expanded(
+            child: TextField(
+              key: const Key('search'),
+              controller: searchText,
+              focusNode: searchFocus,
+              onChanged: onChanged,
+              decoration: const InputDecoration(
+                hintText: 'Search (Ctrl+K)',
+                prefixIcon: Icon(Icons.search),
+                isDense: true,
+              ),
+            ),
           ),
-        ),
+          const SizedBox(width: 8),
+          IconButton.filled(
+            key: const Key('new'),
+            tooltip: 'New entry (Ctrl+N)',
+            icon: const Icon(Icons.add),
+            onPressed: onNew,
+          ),
+        ]),
       ),
       Expanded(
         child: c.results.isEmpty
@@ -233,7 +321,7 @@ class _ResultsPane extends StatelessWidget {
                   final blue = Theme.of(context).colorScheme.primary;
                   return InkWell(
                     key: Key('result-${r.id}'),
-                    onTap: () => c.select(r.id),
+                    onTap: () => onSelect(r.id),
                     child: Container(
                       color: selected ? blue.withValues(alpha: 0.10) : null,
                       padding: const EdgeInsets.symmetric(

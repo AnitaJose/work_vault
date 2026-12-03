@@ -68,16 +68,43 @@ class BrowserController extends ChangeNotifier {
     _reload();
   }
 
+  /// Saves (insert or update) and shows the result: the entry is selected,
+  /// and if the current filter would hide it the view returns to All.
+  /// Returns the entry id.
+  int save(Entry e) {
+    final id = repo.saveEntry(e);
+    selected = repo.getEntry(id);
+    _reload();
+    if (!results.any((r) => r.id == id)) {
+      type = null;
+      project = null;
+      query = '';
+      _reload();
+    }
+    return id;
+  }
+
+  void deleteEntry(int id) {
+    repo.deleteEntry(id);
+    if (selected?.id == id) selected = null;
+    _reload();
+  }
+
   String? titleOf(int id) => repo.getEntry(id)?.title;
 
   /// Re-reads everything (call after the data changed).
   void refresh() => _reload();
 
   void _reload() {
+    projects = repo.listProjects();
+    // The project being viewed may have just disappeared (its last entry
+    // was moved or deleted).
+    if (project != null && !projects.any((p) => p.name == project)) {
+      project = null;
+    }
     results = isSearching
         ? repo.search(query)
         : repo.listEntries(type: type, projectName: project);
-    projects = repo.listProjects();
     final s = selected;
     if (s != null) selected = repo.getEntry(s.id!);
     notifyListeners();

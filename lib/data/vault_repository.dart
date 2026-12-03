@@ -89,8 +89,18 @@ class VaultRepository {
         }
 
         _reindex(id);
+        _deleteUnused();
         return id;
       });
+
+  /// Projects and tags that no entry uses any more are removed, so the
+  /// sidebar and suggestions don't collect dead names.
+  void _deleteUnused() {
+    _db.execute('DELETE FROM projects WHERE id NOT IN '
+        '(SELECT project_id FROM entries WHERE project_id IS NOT NULL);');
+    _db.execute('DELETE FROM tags WHERE id NOT IN '
+        '(SELECT tag_id FROM entry_tags);');
+  }
 
   int? _projectId(String? name) {
     final n = name?.trim();
@@ -214,6 +224,7 @@ class VaultRepository {
   /// the schema's trigger removes its search row.
   void deleteEntry(int id) => _tx(() {
         _db.execute('DELETE FROM entries WHERE id = ?;', [id]);
+        _deleteUnused();
       });
 
   /// Deletes a project; its entries stay, with no project.

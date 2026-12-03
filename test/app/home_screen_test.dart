@@ -142,7 +142,7 @@ void main() {
     await t.pump(const Duration(seconds: 5));
   });
 
-  testWidgets('Ctrl+K focuses search, Ctrl+N shows the milestone note',
+  testWidgets('Ctrl+K focuses search, Ctrl+N opens the new-entry form',
       (t) async {
     await start(t);
     await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -156,8 +156,7 @@ void main() {
     await t.sendKeyEvent(LogicalKeyboardKey.keyN);
     await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await t.pump();
-    expect(find.textContaining('Milestone 5'), findsOneWidget);
-    await t.pump(const Duration(seconds: 5));
+    expect(find.text('New entry'), findsOneWidget);
   });
 
   testWidgets('Lock returns to the unlock screen and closes the database',

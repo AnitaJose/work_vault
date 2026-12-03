@@ -88,4 +88,29 @@ void main() {
     expect(c.selected, isNull);
     expect(c.results.length, 9);
   });
+
+  test('save selects the entry and leaves a filter that would hide it', () {
+    c.showType(EntryType.server);
+    final id = c.save(Entry(type: EntryType.note, title: 'Fresh note'));
+    expect(c.isAll, isTrue);
+    expect(c.selected!.id, id);
+    expect(c.results.any((r) => r.id == id), isTrue);
+  });
+
+  test('save keeps a filter that still shows the entry', () {
+    c.showType(EntryType.note);
+    c.save(Entry(type: EntryType.note, title: 'Another note'));
+    expect(c.type, EntryType.note);
+  });
+
+  test('deleting the last entry of the viewed project resets the filter', () {
+    final id = c.save(Entry(
+        type: EntryType.note, title: 'Solo', projectName: 'Solo Project'));
+    c.showProject('Solo Project');
+    expect(c.results.single.id, id);
+    c.deleteEntry(id);
+    expect(c.project, isNull);
+    expect(c.selected, isNull);
+    expect(c.projects.map((x) => x.name), isNot(contains('Solo Project')));
+  });
 }

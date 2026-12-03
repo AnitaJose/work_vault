@@ -26,9 +26,17 @@ void _openStub(BuildContext context) {
 }
 
 class EntryDetail extends StatelessWidget {
-  const EntryDetail({super.key, required this.entry, required this.controller});
+  const EntryDetail({
+    super.key,
+    required this.entry,
+    required this.controller,
+    required this.onEdit,
+    required this.onDelete,
+  });
   final Entry entry;
   final BrowserController controller;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -46,7 +54,22 @@ class EntryDetail extends StatelessWidget {
               Row(children: [
                 Icon(typeIcon(e.type), color: grey),
                 const SizedBox(width: 8),
-                Text(typeLabel(e.type), style: TextStyle(color: grey)),
+                Expanded(
+                    child: Text(typeLabel(e.type),
+                        style: TextStyle(color: grey))),
+                OutlinedButton.icon(
+                  key: const Key('edit'),
+                  onPressed: onEdit,
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  label: const Text('Edit'),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  key: const Key('delete'),
+                  onPressed: onDelete,
+                  icon: const Icon(Icons.delete_outline, size: 18),
+                  label: const Text('Delete'),
+                ),
               ]),
               const SizedBox(height: 4),
               SelectableText(e.title,
