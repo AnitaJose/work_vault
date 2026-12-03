@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:sqlite3/sqlite3.dart';
 
+import 'schema.dart';
+
 /// The master password did not unlock the file (or the file is not a vault).
 class WrongPasswordException implements Exception {
   @override
@@ -27,12 +29,7 @@ class VaultDatabase {
     if (File(path).existsSync()) {
       throw StateError('A file already exists at $path');
     }
-    final vault = _openWithKey(path, password, mustExist: false);
-    // A new file stays 0 bytes until something is written, and an empty file
-    // accepts ANY password. Setting user_version writes the encrypted header
-    // now. Milestone 2 will build schema migrations on top of this number.
-    vault.db.execute('PRAGMA user_version = 1;');
-    return vault;
+    return _openWithKey(path, password, mustExist: false);
   }
 
   /// Opens an existing vault. Throws [WrongPasswordException] on a bad password.
@@ -77,6 +74,14 @@ class VaultDatabase {
       }
 
       db.execute('PRAGMA foreign_keys = ON;');
+
+      // A new file stays 0 bytes until something is written, and an empty
+      // file accepts ANY password. Setting user_version = 1 ("empty vault")
+      // writes the encrypted header right away.
+      if (!mustExist) db.execute('PRAGMA user_version = 1;');
+
+      // Bring the structure up to date (creates the tables on a new vault).
+      migrate(db);
       return VaultDatabase._(db);
     } catch (_) {
       db.close();
