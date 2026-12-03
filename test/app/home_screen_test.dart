@@ -5,6 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:work_vault/app/app.dart';
+import 'package:work_vault/app/url_opener.dart';
+import 'package:work_vault/data/models.dart';
+import 'package:work_vault/data/vault_repository.dart';
 import 'package:work_vault/app/vault_session.dart';
 
 void main() {
@@ -23,7 +26,7 @@ void main() {
     tmp.deleteSync(recursive: true);
   });
 
-  Future<void> start(WidgetTester t) async {
+  Future<void> start(WidgetTester t, {UrlOpener? openUrl}) async {
     t.view.physicalSize = const Size(1400, 900);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
@@ -36,7 +39,11 @@ void main() {
         return null;
       },
     );
-    await t.pumpWidget(WorkVaultApp(session: session, seedDemo: true));
+    await t.pumpWidget(WorkVaultApp(
+      session: session,
+      seedDemo: true,
+      openUrl: openUrl ?? (_) async => true,
+    ));
     await t.pump();
   }
 
@@ -131,13 +138,45 @@ void main() {
     expect(find.text('Logins'), findsOneWidget);
   });
 
-  testWidgets('Open on a link is a stub that says so', (t) async {
-    await start(t);
-    await t.tap(find.text('Demo wiki'));
+  Future<void> openLink(WidgetTester t, String title) async {
+    await t.tap(find.text(title));
     await t.pump();
     await t.tap(find.byKey(const Key('open-url')));
     await t.pump();
-    expect(find.textContaining('not available yet'), findsOneWidget);
+  }
+
+  testWidgets('Open sends a link to the browser', (t) async {
+    final opened = <Uri>[];
+    await start(t, openUrl: (u) async {
+      opened.add(u);
+      return true;
+    });
+    await openLink(t, 'Demo wiki');
+    expect(opened.single.toString(), 'https://wiki.demo.example/home');
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('Open shows a message when the browser cannot open it',
+      (t) async {
+    await start(t, openUrl: (u) async => false);
+    await openLink(t, 'Demo wiki');
+    expect(find.text('Could not open the link.'), findsOneWidget);
+    await t.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('Open refuses non-web links and never calls the browser',
+      (t) async {
+    final opened = <Uri>[];
+    VaultRepository(session.vault!.db).saveEntry(Entry(
+        type: EntryType.link, title: 'Bad link', url: 'javascript:alert(1)'));
+    await start(t, openUrl: (u) async {
+      opened.add(u);
+      return true;
+    });
+    await openLink(t, 'Bad link');
+    expect(opened, isEmpty);
+    expect(find.text('Only http and https links can be opened.'),
+        findsOneWidget);
     await t.pump(const Duration(seconds: 5));
   });
 

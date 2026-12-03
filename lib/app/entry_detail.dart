@@ -6,6 +6,7 @@ import '../data/models.dart';
 import 'browser_controller.dart';
 import 'clipboard_guard.dart';
 import 'labels.dart';
+import 'url_opener.dart';
 import 'theme.dart';
 
 const _mask = '••••••••'; // fixed length, so it doesn't hint at the real one
@@ -32,25 +33,20 @@ Future<void> copySecret(
         duration: const Duration(seconds: 3)));
 }
 
-void _openStub(BuildContext context) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(const SnackBar(
-        content: Text('Opening links is not available yet. Use Copy.')));
-}
-
 class EntryDetail extends StatelessWidget {
   const EntryDetail({
     super.key,
     required this.entry,
     required this.controller,
     required this.clipboard,
+    required this.openUrl,
     required this.onEdit,
     required this.onDelete,
   });
   final Entry entry;
   final BrowserController controller;
   final ClipboardGuard clipboard;
+  final UrlOpener openUrl;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
@@ -141,6 +137,25 @@ class EntryDetail extends StatelessWidget {
     );
   }
 
+  Future<void> _open(BuildContext context, String raw) async {
+    final uri = safeWebUri(raw);
+    String? problem;
+    if (uri == null) {
+      problem = 'Only http and https links can be opened.';
+    } else {
+      try {
+        if (!await openUrl(uri)) problem = 'Could not open the link.';
+      } catch (_) {
+        problem = 'Could not open the link.';
+      }
+    }
+    if (problem != null && context.mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(problem)));
+    }
+  }
+
   static bool _has(String? s) => s != null && s.trim().isNotEmpty;
 
   static String _bodyLabel(EntryType t) => switch (t) {
@@ -157,7 +172,7 @@ class EntryDetail extends StatelessWidget {
         extra: e.type == EntryType.link
             ? TextButton.icon(
                 key: const Key('open-url'),
-                onPressed: () => _openStub(context),
+                onPressed: () => _open(context, e.url!),
                 icon: const Icon(Icons.open_in_new, size: 16),
                 label: const Text('Open'),
               )

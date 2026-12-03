@@ -14,6 +14,7 @@ import 'entry_detail.dart';
 import 'entry_form.dart';
 import 'labels.dart';
 import 'theme.dart';
+import 'url_opener.dart';
 import 'vault_session.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -21,10 +22,12 @@ class HomeScreen extends StatefulWidget {
     super.key,
     required this.session,
     required this.clipboard,
+    required this.openUrl,
     this.seedDemo = false,
   });
   final VaultSession session;
   final ClipboardGuard clipboard;
+  final UrlOpener openUrl;
   final bool seedDemo;
 
   @override
@@ -186,6 +189,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             entry: _c.selected!,
                             controller: _c,
                             clipboard: widget.clipboard,
+                            openUrl: widget.openUrl,
                             onEdit: () => _openForm(entry: _c.selected),
                             onDelete: () => _delete(_c.selected!),
                           ),

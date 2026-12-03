@@ -7,6 +7,7 @@ import 'clipboard_guard.dart';
 import 'home_screen.dart';
 import 'theme.dart';
 import 'unlock_screen.dart';
+import 'url_opener.dart';
 import 'vault_session.dart';
 
 /// Lock after this long without any mouse or keyboard activity.
@@ -19,6 +20,7 @@ class WorkVaultApp extends StatefulWidget {
     this.seedDemo = false,
     this.idleTimeout = defaultIdleTimeout,
     this.clipboard,
+    this.openUrl = launchInBrowser,
   });
   final VaultSession session;
 
@@ -28,6 +30,9 @@ class WorkVaultApp extends StatefulWidget {
 
   /// Handles copied passwords; a default (30 s clear) is made if omitted.
   final ClipboardGuard? clipboard;
+
+  /// Opens links in the browser (replaced in tests).
+  final UrlOpener openUrl;
 
   @override
   State<WorkVaultApp> createState() => _WorkVaultAppState();
@@ -100,6 +105,7 @@ class _WorkVaultAppState extends State<WorkVaultApp> {
                   session: session,
                   seedDemo: widget.seedDemo,
                   clipboard: _clip,
+                  openUrl: widget.openUrl,
                 )
               : UnlockScreen(key: ValueKey(session.state), session: session),
         ),
