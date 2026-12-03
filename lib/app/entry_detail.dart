@@ -64,10 +64,11 @@ class EntryDetail extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(children: [
-                Icon(typeIcon(e.type), color: grey),
+                Icon(typeIcon(e.type, controller.customTypeOf(e.customTypeId)),
+                    color: grey),
                 const SizedBox(width: 8),
                 Expanded(
-                    child: Text(typeLabel(e.type),
+                    child: Text(typeLabel(e.type, controller.customTypeOf(e.customTypeId)),
                         style: TextStyle(color: grey))),
                 OutlinedButton.icon(
                   key: const Key('edit'),
@@ -97,6 +98,9 @@ class EntryDetail extends StatelessWidget {
                   for (final t in e.tags) Chip(label: Text('#$t')),
                 ]),
               ],
+              if (controller.customTypeOf(e.customTypeId) case final ct?)
+                for (final f in ct.fields)
+                  if (_has(e.fieldValues[f.id])) _customRow(context, f, e.fieldValues[f.id]!),
               if (_has(e.host))
                 _ValueRow(label: 'Host', value: e.host!, mono: true),
               if (_has(e.url)) _urlRow(context, e),
@@ -155,6 +159,25 @@ class EntryDetail extends StatelessWidget {
         ..showSnackBar(SnackBar(content: Text(problem)));
     }
   }
+
+  Widget _customRow(BuildContext context, CustomField f, String value) =>
+      switch (f.kind) {
+        FieldKind.text => _ValueRow(label: f.label, value: value),
+        FieldKind.multiline => _TextBlock(f.label, value),
+        FieldKind.url => _ValueRow(
+            label: f.label,
+            value: value,
+            mono: true,
+            extra: TextButton.icon(
+              key: Key('open-url-${f.id}'),
+              onPressed: () => _open(context, value),
+              icon: const Icon(Icons.open_in_new, size: 16),
+              label: const Text('Open'),
+            ),
+          ),
+        FieldKind.secret => _SecretRow(
+            fieldId: f.id!, label: f.label, value: value, clipboard: clipboard),
+      };
 
   static bool _has(String? s) => s != null && s.trim().isNotEmpty;
 
@@ -235,6 +258,57 @@ class _ValueRow extends StatelessWidget {
           tooltip: 'Copy $label',
           icon: const Icon(Icons.copy, size: 18),
           onPressed: () => copyText(context, value),
+        ),
+      ]),
+    );
+  }
+}
+
+/// A custom secret field: masked by default, copy clears the clipboard later.
+class _SecretRow extends StatefulWidget {
+  const _SecretRow({
+    required this.fieldId,
+    required this.label,
+    required this.value,
+    required this.clipboard,
+  });
+  final int fieldId;
+  final String label;
+  final String value;
+  final ClipboardGuard clipboard;
+
+  @override
+  State<_SecretRow> createState() => _SecretRowState();
+}
+
+class _SecretRowState extends State<_SecretRow> {
+  bool _show = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final grey = Theme.of(context).colorScheme.onSurfaceVariant;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Row(children: [
+        SizedBox(
+            width: 80, child: Text(widget.label, style: TextStyle(color: grey))),
+        Expanded(
+          child: Text(_show ? widget.value : _mask,
+              style: const TextStyle(fontFamily: monoFont)),
+        ),
+        IconButton(
+          key: Key('copy-secret-field-${widget.fieldId}'),
+          tooltip: 'Copy ${widget.label}',
+          icon: const Icon(Icons.copy, size: 18),
+          onPressed: () => copySecret(context, widget.clipboard, widget.value),
+        ),
+        IconButton(
+          key: Key('reveal-field-${widget.fieldId}'),
+          tooltip: _show ? 'Hide ${widget.label}' : 'Show ${widget.label}',
+          icon: Icon(
+              _show ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+              size: 18),
+          onPressed: () => setState(() => _show = !_show),
         ),
       ]),
     );

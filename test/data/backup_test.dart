@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:sqlite3/sqlite3.dart';
 import 'package:work_vault/data/backup.dart';
 import 'package:work_vault/data/models.dart';
 import 'package:work_vault/data/schema.dart';
@@ -188,7 +189,79 @@ void main() {
       expect(File(other).existsSync(), isTrue); // the backup itself is kept
     });
   });
+
+  group('custom types', () {
+    const wifiSecret = 'dummy-wifi-secret-9191';
+
+    test('survive backup and restore, with values and search', () {
+      final repo = VaultRepository(vault.db);
+      final typeId = repo.saveCustomType(const CustomType(name: 'Wi-Fi', fields: [
+        CustomField(label: 'SSID', kind: FieldKind.text),
+        CustomField(label: 'Password', kind: FieldKind.secret),
+      ]));
+      final f = repo.getCustomType(typeId)!.fields;
+      repo.saveEntry(Entry(
+        type: EntryType.custom,
+        customTypeId: typeId,
+        title: 'Demo wifi',
+        fieldValues: {f[0].id!: 'DummyNet', f[1].id!: wifiSecret},
+      ));
+
+      final dir = p.join(tmp.path, 'backups');
+      final backup = createBackup(vault, dir);
+      vault.close();
+
+      // The backup file is encrypted too.
+      final text = latin1.decode(File(backup).readAsBytesSync());
+      for (final v in [wifiSecret, 'DummyNet', 'Demo wifi']) {
+        expect(text.contains(v), isFalse, reason: v);
+      }
+
+      final fresh = p.join(tmp.path, 'fresh', 'v.vault');
+      commitRestore(fresh, prepareRestore(fresh, backup, _pw));
+      final back = VaultDatabase.open(fresh, _pw);
+      final r = VaultRepository(back.db);
+      final t = r.listCustomTypes().single;
+      expect(t.name, 'Wi-Fi');
+      expect(t.fields.map((x) => x.kind), [FieldKind.text, FieldKind.secret]);
+      final e = r.getEntry(r.listEntries(customTypeId: t.id).single.id)!;
+      expect(e.fieldValues.values, containsAll(['DummyNet', wifiSecret]));
+      expect(r.search('DummyNet').length, 1);
+      expect(r.search(wifiSecret), isEmpty);
+      back.close();
+    });
+
+    test('a backup made by the previous app version is upgraded on restore',
+        () {
+      // Build a version-2 vault by hand (before custom types existed).
+      final old = p.join(tmp.path, 'old-${DateTime.now().microsecondsSinceEpoch}.vault');
+      final db = sqlite3.open(old);
+      db.execute("PRAGMA key = '$_otherPw';");
+      db.execute(schemaV2);
+      db.execute("INSERT INTO entries (type, title, host) "
+          "VALUES ('server', 'From old backup', '192.0.2.60');");
+      db.execute("INSERT INTO logins (entry_id, label, secret) "
+          "VALUES (1, 'root', 'dummy-old-secret');");
+      db.execute('PRAGMA user_version = 2;');
+      db.close();
+      vault.close();
+
+      final prepared = prepareRestore(vaultPath, old, _otherPw);
+      commitRestore(vaultPath, prepared);
+
+      final v = VaultDatabase.open(vaultPath, _otherPw);
+      expect(v.db.select('PRAGMA user_version;').first.values.first,
+          latestSchemaVersion);
+      final r = VaultRepository(v.db);
+      final e = r.getEntry(r.listEntries().single.id)!;
+      expect(e.title, 'From old backup');
+      expect(e.logins.single.secret, 'dummy-old-secret');
+      expect(r.listCustomTypes(), isEmpty);
+      v.close();
+    });
+  });
 }
+
 
 extension _Let<T> on T {
   void let(void Function(T) f) => f(this);

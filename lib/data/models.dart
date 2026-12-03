@@ -6,7 +6,10 @@ enum EntryType {
   errorFix('error_fix'),
   command('command'),
   link('link'),
-  note('note');
+  note('note'),
+
+  /// A user-defined type; the entry's `customTypeId` says which one.
+  custom('custom');
 
   const EntryType(this.dbName);
 
@@ -15,6 +18,46 @@ enum EntryType {
 
   static EntryType fromDb(String name) =>
       values.firstWhere((t) => t.dbName == name);
+}
+
+/// What kind of value a custom field holds.
+enum FieldKind {
+  text('text'),
+  multiline('multiline'),
+
+  /// Masked by default, copied with the clipboard timer, never searchable.
+  secret('secret'),
+  url('url');
+
+  const FieldKind(this.dbName);
+  final String dbName;
+
+  static FieldKind fromDb(String name) =>
+      values.firstWhere((k) => k.dbName == name);
+}
+
+/// One field of a custom type. [id] is null until the type has been saved.
+class CustomField {
+  const CustomField({this.id, required this.label, required this.kind});
+  final int? id;
+  final String label;
+  final FieldKind kind;
+}
+
+/// A user-defined entry type: a name, an icon key and an ordered field list.
+class CustomType {
+  const CustomType({
+    this.id,
+    required this.name,
+    this.icon = 'article',
+    this.fields = const [],
+  });
+  final int? id;
+  final String name;
+
+  /// A key into the app's fixed icon set (the UI maps it to an icon).
+  final String icon;
+  final List<CustomField> fields;
 }
 
 /// One login on a server or service. [secret] is a password or key.
@@ -57,6 +100,8 @@ class Entry {
     this.logins = const [],
     this.commands = const [],
     this.linkedEntryIds = const [],
+    this.customTypeId,
+    this.fieldValues = const {},
     this.createdAt,
     this.updatedAt,
   });
@@ -78,6 +123,12 @@ class Entry {
 
   /// Entries this one points to (e.g. an error fix -> its server).
   final List<int> linkedEntryIds;
+
+  /// Only for [EntryType.custom]: which custom type this entry uses.
+  final int? customTypeId;
+
+  /// Only for custom entries: custom field id -> value.
+  final Map<int, String> fieldValues;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 }
@@ -89,9 +140,11 @@ class EntrySummary {
     required this.type,
     required this.title,
     this.projectName,
+    this.customTypeId,
   });
   final int id;
   final EntryType type;
+  final int? customTypeId;
   final String title;
   final String? projectName;
 }

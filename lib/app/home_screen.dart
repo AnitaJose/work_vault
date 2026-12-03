@@ -13,6 +13,7 @@ import 'demo_data.dart';
 import 'entry_detail.dart';
 import 'entry_form.dart';
 import 'labels.dart';
+import 'type_editor.dart';
 import 'theme.dart';
 import 'url_opener.dart';
 import 'vault_session.dart';
@@ -36,9 +37,11 @@ class HomeScreen extends StatefulWidget {
 
 /// A request to show the form: edit [entry], or create a new one.
 class _FormRequest {
-  const _FormRequest({this.entry, required this.type, this.project});
+  const _FormRequest(
+      {this.entry, required this.type, this.customTypeId, this.project});
   final Entry? entry;
   final EntryType type;
+  final int? customTypeId;
   final String? project;
 }
 
@@ -107,7 +110,11 @@ class _HomeScreenState extends State<HomeScreen> {
       _dirty = false;
       _form = _FormRequest(
         entry: entry,
-        type: entry?.type ?? _c.type ?? EntryType.server,
+        type: entry?.type ??
+            (_c.customTypeId != null
+                ? EntryType.custom
+                : _c.type ?? EntryType.server),
+        customTypeId: entry?.customTypeId ?? _c.customTypeId,
         project: entry?.projectName ?? _c.project,
       );
     });
@@ -178,6 +185,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         entry: _form!.entry,
                         initialType: _form!.type,
                         initialProject: _form!.project,
+                        initialCustomTypeId: _form!.customTypeId,
                         onSaved: _closeForm,
                         onCancel: _closeForm,
                         onDirty: (v) => _dirty = v,
@@ -215,9 +223,25 @@ class _Sidebar extends StatelessWidget {
         Expanded(
           child: ListView(padding: const EdgeInsets.symmetric(vertical: 8), children: [
             _item(context, 'All', Icons.all_inbox_outlined, c.isAll, c.showAll),
-            for (final t in EntryType.values)
+            for (final t in builtInTypes)
               _item(context, typeLabelPlural(t), typeIcon(t),
                   c.type == t && !c.isSearching, () => c.showType(t)),
+            for (final t in c.customTypes)
+              _item(context, t.name, customIcon(t.icon),
+                  c.customTypeId == t.id && !c.isSearching,
+                  () => c.showCustomType(t.id!),
+                  key: Key('custom-type-${t.id}'),
+                  trailing: IconButton(
+                    key: Key('edit-type-${t.id}'),
+                    tooltip: 'Edit type',
+                    iconSize: 16,
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.edit_outlined),
+                    onPressed: () => showTypeEditor(context, c, type: t),
+                  )),
+            _item(context, 'New type', Icons.add, false,
+                () => showTypeEditor(context, c),
+                key: const Key('new-type')),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
               child: Text('PROJECTS',
@@ -246,7 +270,7 @@ class _Sidebar extends StatelessWidget {
   }
 
   Widget _item(BuildContext context, String label, IconData icon,
-      bool selected, VoidCallback onTap, {Key? key}) {
+      bool selected, VoidCallback onTap, {Key? key, Widget? trailing}) {
     final blue = Theme.of(context).colorScheme.primary;
     return InkWell(
       key: key,
@@ -264,6 +288,7 @@ class _Sidebar extends StatelessWidget {
                     color: selected ? blue : null,
                     fontWeight: selected ? FontWeight.w600 : null)),
           ),
+          ?trailing,
         ]),
       ),
     );
@@ -337,7 +362,8 @@ class _ResultsPane extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 16, vertical: 10),
                       child: Row(children: [
-                        Icon(typeIcon(r.type), size: 20, color: grey),
+                        Icon(typeIcon(r.type, c.customTypeOf(r.customTypeId)),
+                            size: 20, color: grey),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
@@ -346,7 +372,7 @@ class _ResultsPane extends StatelessWidget {
                                 Text(r.title, overflow: TextOverflow.ellipsis),
                                 Text(
                                   [
-                                    typeLabel(r.type),
+                                    typeLabel(r.type, c.customTypeOf(r.customTypeId)),
                                     if (r.projectName != null) r.projectName!,
                                   ].join(' · '),
                                   style: TextStyle(color: grey, fontSize: 12),

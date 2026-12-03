@@ -89,4 +89,29 @@ void seedDemoData(VaultRepository repo) {
     title: 'Demo onboarding checklist',
     body: 'Fake checklist: get access, read the wiki, ask questions.',
   ));
+
+  // A custom type, to show the sidebar and generic form.
+  final wifiType = repo.saveCustomType(const CustomType(
+    name: 'Demo Wi-Fi',
+    icon: 'wifi',
+    fields: [
+      CustomField(label: 'Network', kind: FieldKind.text),
+      CustomField(label: 'Password', kind: FieldKind.secret),
+      CustomField(label: 'Portal', kind: FieldKind.url),
+    ],
+  ));
+  final wifiFields = repo.getCustomType(wifiType)!.fields;
+  repo.saveEntry(Entry(
+    type: EntryType.custom,
+    customTypeId: wifiType,
+    title: 'Demo guest Wi-Fi',
+    projectName: 'Demo Project B',
+    body: 'Fake guest network for the demo.',
+    tags: ['demo'],
+    fieldValues: {
+      wifiFields[0].id!: 'demo-guest-net',
+      wifiFields[1].id!: 'demo-fake-wifi-pass',
+      wifiFields[2].id!: 'https://portal.demo.example/login',
+    },
+  ));
 }

@@ -205,4 +205,30 @@ void main() {
     expect(session.vault, isNull);
     expect(find.text('Unlock Work Vault'), findsOneWidget);
   });
+
+  testWidgets('custom types appear in the sidebar and filter the list',
+      (t) async {
+    final repo = VaultRepository(session.vault!.db);
+    final typeId = repo.saveCustomType(const CustomType(
+        name: 'Wi-Fi',
+        icon: 'wifi',
+        fields: [CustomField(label: 'SSID', kind: FieldKind.text)]));
+    repo.saveEntry(Entry(
+      type: EntryType.custom,
+      customTypeId: typeId,
+      title: 'Demo office wifi',
+      fieldValues: {repo.getCustomType(typeId)!.fields.single.id!: 'DummyNet'},
+    ));
+    await start(t);
+
+    // Built-ins first, then the custom type; its row shows the type name.
+    expect(find.byKey(Key('custom-type-$typeId')), findsOneWidget);
+    expect(find.text('Wi-Fi'), findsWidgets);
+    expect(find.byIcon(Icons.wifi), findsWidgets);
+
+    await t.tap(find.byKey(Key('custom-type-$typeId')));
+    await t.pump();
+    expect(find.text('Demo office wifi'), findsOneWidget);
+    expect(find.text('Demo web server'), findsNothing);
+  });
 }

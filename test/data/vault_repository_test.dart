@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 import 'package:work_vault/data/models.dart';
+import 'package:work_vault/data/schema.dart';
 import 'package:work_vault/data/vault_database.dart';
 import 'package:work_vault/data/vault_repository.dart';
 
@@ -49,7 +50,8 @@ void main() {
   test('a new vault is at the latest version and opens again', () {
     vault.close();
     vault = VaultDatabase.open(path, _pw);
-    expect(vault.db.select('PRAGMA user_version;').first.values.first, 2);
+    expect(vault.db.select('PRAGMA user_version;').first.values.first,
+        latestSchemaVersion);
   });
 
   group('round trip', () {
@@ -302,5 +304,165 @@ void main() {
     for (final v in ['192.0.2.10', 'dummyadmin', _loginSecret, 'Dummy web server']) {
       expect(text.contains(v), isFalse, reason: v);
     }
+  });
+
+  group('custom types', () {
+    const wifiSecret = 'dummy-wifi-secret-5551';
+
+    CustomType wifi() => const CustomType(name: 'Wi-Fi', icon: 'wifi', fields: [
+          CustomField(label: 'SSID', kind: FieldKind.text),
+          CustomField(label: 'Password', kind: FieldKind.secret),
+          CustomField(label: 'Portal', kind: FieldKind.url),
+        ]);
+
+    /// Saves the Wi-Fi type and one entry of it. Returns (type, entry id).
+    (CustomType, int) withEntry() {
+      final typeId = repo.saveCustomType(wifi());
+      final t = repo.getCustomType(typeId)!;
+      final f = t.fields;
+      final id = repo.saveEntry(Entry(
+        type: EntryType.custom,
+        customTypeId: typeId,
+        title: 'Office wifi',
+        tags: ['demo'],
+        fieldValues: {
+          f[0].id!: 'DummyNet-Guest',
+          f[1].id!: wifiSecret,
+          f[2].id!: 'https://portal.example.test/login',
+        },
+      ));
+      return (t, id);
+    }
+
+    test('type and fields round trip, in order', () {
+      final id = repo.saveCustomType(wifi());
+      final t = repo.getCustomType(id)!;
+      expect(t.name, 'Wi-Fi');
+      expect(t.icon, 'wifi');
+      expect(t.fields.map((f) => f.label), ['SSID', 'Password', 'Portal']);
+      expect(t.fields.map((f) => f.kind),
+          [FieldKind.text, FieldKind.secret, FieldKind.url]);
+      expect(repo.listCustomTypes().single.id, id);
+    });
+
+    test('entry round trip keeps values and type', () {
+      final (t, id) = withEntry();
+      final e = repo.getEntry(id)!;
+      expect(e.type, EntryType.custom);
+      expect(e.customTypeId, t.id);
+      expect(e.fieldValues[t.fields[0].id], 'DummyNet-Guest');
+      expect(e.fieldValues[t.fields[1].id], wifiSecret);
+      expect(repo.listEntries(customTypeId: t.id).single.id, id);
+      expect(repo.listEntries(customTypeId: t.id).single.customTypeId, t.id);
+      expect(repo.listEntries(type: EntryType.note), isEmpty);
+    });
+
+    test('plain values are searchable, secret values are not', () {
+      final (_, id) = withEntry();
+      expect(repo.search('DummyNet-Guest').single.id, id);
+      expect(repo.search('portal.example.test').single.id, id);
+      expect(repo.search(wifiSecret), isEmpty);
+      expect(repo.search('5551'), isEmpty);
+      final content = vault.db
+          .select('SELECT content FROM search_index;')
+          .map((r) => r['content'])
+          .join();
+      expect(content.contains('5551'), isFalse);
+    });
+
+    test('changing a field to secret removes its values from the index', () {
+      final (t, id) = withEntry();
+      expect(repo.search('DummyNet-Guest').single.id, id);
+      repo.saveCustomType(CustomType(
+        id: t.id,
+        name: t.name,
+        icon: t.icon,
+        fields: [
+          CustomField(id: t.fields[0].id, label: 'SSID', kind: FieldKind.secret),
+          t.fields[1],
+          t.fields[2],
+        ],
+      ));
+      expect(repo.search('DummyNet-Guest'), isEmpty);
+    });
+
+    test('rename, reorder, add and remove fields', () {
+      final (t, id) = withEntry();
+      repo.saveCustomType(CustomType(
+        id: t.id,
+        name: 'Wireless',
+        icon: 'wifi',
+        fields: [
+          t.fields[2], // reordered first
+          CustomField(id: t.fields[0].id, label: 'Network', kind: FieldKind.text),
+          const CustomField(label: 'Notes', kind: FieldKind.multiline),
+          // Password (fields[1]) removed
+        ],
+      ));
+      final after = repo.getCustomType(t.id!)!;
+      expect(after.name, 'Wireless');
+      expect(after.fields.map((f) => f.label), ['Portal', 'Network', 'Notes']);
+      final e = repo.getEntry(id)!;
+      expect(e.fieldValues.containsKey(t.fields[1].id), isFalse,
+          reason: 'values of a removed field go with it');
+      expect(e.fieldValues[t.fields[0].id], 'DummyNet-Guest');
+      expect(repo.search('Network'), isEmpty); // labels are not indexed
+      expect(repo.search('DummyNet-Guest').single.id, id);
+    });
+
+    test('names must be non-empty and unique; fields need names', () {
+      repo.saveCustomType(wifi());
+      expect(() => repo.saveCustomType(const CustomType(name: '  ')),
+          throwsA(isA<CustomTypeException>()));
+      expect(() => repo.saveCustomType(const CustomType(name: 'wi-fi')),
+          throwsA(isA<CustomTypeException>()));
+      expect(
+          () => repo.saveCustomType(const CustomType(name: 'Other', fields: [
+                CustomField(label: ' ', kind: FieldKind.text),
+              ])),
+          throwsA(isA<CustomTypeException>()));
+      expect(repo.listCustomTypes().length, 1);
+    });
+
+    test('a type in use cannot be deleted; an unused one can', () {
+      final (t, id) = withEntry();
+      expect(() => repo.deleteCustomType(t.id!),
+          throwsA(isA<CustomTypeException>()));
+      expect(repo.getCustomType(t.id!), isNotNull);
+      repo.deleteEntry(id);
+      repo.deleteCustomType(t.id!);
+      expect(repo.listCustomTypes(), isEmpty);
+    });
+
+    test('values for a field of another type are refused', () {
+      final (t, _) = withEntry();
+      final other = repo.saveCustomType(const CustomType(
+          name: 'Other', fields: [CustomField(label: 'X', kind: FieldKind.text)]));
+      expect(
+        () => repo.saveEntry(Entry(
+          type: EntryType.custom,
+          customTypeId: other,
+          title: 'bad',
+          fieldValues: {t.fields[0].id!: 'v'},
+        )),
+        throwsArgumentError,
+      );
+      // Nothing half-saved.
+      expect(repo.listEntries(customTypeId: other), isEmpty);
+    });
+
+    test('a custom entry without a type is refused', () {
+      expect(() => repo.saveEntry(Entry(type: EntryType.custom, title: 'x')),
+          throwsArgumentError);
+    });
+
+    test('file on disk holds no plaintext custom values', () {
+      withEntry();
+      vault.close();
+      final text = latin1.decode(File(path).readAsBytesSync());
+      for (final v in [wifiSecret, 'DummyNet-Guest', 'Office wifi', 'Wi-Fi']) {
+        expect(text.contains(v), isFalse, reason: v);
+      }
+    });
   });
 }

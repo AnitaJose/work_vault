@@ -73,6 +73,14 @@ class _CommandDraft {
   }
 }
 
+/// One custom field's value being edited.
+class _ValueDraft {
+  _ValueDraft(VoidCallback touch, String? text)
+      : controller = _tc(text, touch);
+  final TextEditingController controller;
+  bool show = false; // secret values are hidden by default
+}
+
 TextEditingController _tc(String? text, VoidCallback touch) =>
     TextEditingController(text: text)..addListener(touch);
 
@@ -85,6 +93,7 @@ class EntryForm extends StatefulWidget {
     this.entry,
     required this.initialType,
     this.initialProject,
+    this.initialCustomTypeId,
     required this.onSaved,
     required this.onCancel,
     required this.onDirty,
@@ -96,6 +105,9 @@ class EntryForm extends StatefulWidget {
   final Entry? entry;
   final EntryType initialType;
   final String? initialProject;
+
+  /// Which custom type a new entry starts as (when [initialType] is custom).
+  final int? initialCustomTypeId;
   final VoidCallback onSaved;
   final VoidCallback onCancel;
   final ValueChanged<bool> onDirty;
@@ -118,6 +130,8 @@ class _EntryFormState extends State<EntryForm> {
   final _logins = <_LoginDraft>[];
   final _commands = <_CommandDraft>[];
   int? _linkedId;
+  int? _customTypeId;
+  final _values = <int, _ValueDraft>{}; // custom field id -> value being edited
   bool _dirty = false;
   String? _saveError;
 
@@ -135,6 +149,8 @@ class _EntryFormState extends State<EntryForm> {
     super.initState();
     final e = widget.entry;
     _type = e?.type ?? widget.initialType;
+    _customTypeId = e?.customTypeId ??
+        (_type == EntryType.custom ? widget.initialCustomTypeId : null);
     _title = _tc(e?.title, _touch);
     _host = _tc(e?.host, _touch);
     _url = _tc(e?.url, _touch);
@@ -162,6 +178,9 @@ class _EntryFormState extends State<EntryForm> {
     for (final c in _commands) {
       c.dispose();
     }
+    for (final v in _values.values) {
+      v.controller.dispose();
+    }
     super.dispose();
   }
 
@@ -180,6 +199,14 @@ class _EntryFormState extends State<EntryForm> {
       });
     }
   }
+
+  CustomType? get _customType =>
+      _type == EntryType.custom ? widget.controller.customTypeOf(_customTypeId) : null;
+
+  /// The draft for a custom field, created on first use (with the saved value
+  /// when editing).
+  _ValueDraft _draft(int fieldId) => _values.putIfAbsent(
+      fieldId, () => _ValueDraft(_touch, widget.entry?.fieldValues[fieldId]));
 
   bool get _hasHost => _type == EntryType.server;
   bool get _hasUrl =>
@@ -234,6 +261,14 @@ class _EntryFormState extends State<EntryForm> {
             ]
           : const [],
       linkedEntryIds: _isErrorFix && _linkedId != null ? [_linkedId!] : const [],
+      customTypeId: t == EntryType.custom ? _customTypeId : null,
+      fieldValues: {
+        for (final f in _customType?.fields ?? const <CustomField>[])
+          if (_draft(f.id!).controller.text.isNotEmpty)
+            f.id!: f.kind == FieldKind.secret
+                ? _draft(f.id!).controller.text // secrets are kept exactly
+                : _draft(f.id!).controller.text.trim(),
+      },
     );
   }
 
@@ -257,9 +292,10 @@ class _EntryFormState extends State<EntryForm> {
     widget.onCancel();
   }
 
-  void _setType(EntryType t) {
+  void _setType(EntryType t, {int? customTypeId}) {
     setState(() {
       _type = t;
+      _customTypeId = t == EntryType.custom ? customTypeId : null;
       _fixCommandRows();
     });
     _touch();
@@ -315,26 +351,39 @@ class _EntryFormState extends State<EntryForm> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(_editing ? 'Edit ${typeLabel(_type).toLowerCase()}' : 'New entry',
+                  Text(
+                      _editing
+                          ? 'Edit ${typeLabel(_type, _customType).toLowerCase()}'
+                          : 'New entry',
                       style: Theme.of(context).textTheme.headlineSmall),
                   const SizedBox(height: 12),
                   if (_editing)
                     // The type is fixed once saved (see plan): delete and
                     // recreate to change it.
                     Row(children: [
-                      Icon(typeIcon(_type), size: 18),
+                      Icon(typeIcon(_type, _customType), size: 18),
                       const SizedBox(width: 6),
-                      Text(typeLabel(_type)),
+                      Text(typeLabel(_type, _customType)),
                     ])
                   else
                     Wrap(spacing: 8, runSpacing: 8, children: [
-                      for (final t in EntryType.values)
+                      for (final t in builtInTypes)
                         ChoiceChip(
                           key: Key('type-${t.dbName}'),
                           avatar: Icon(typeIcon(t), size: 16),
                           label: Text(typeLabel(t)),
                           selected: _type == t,
                           onSelected: (_) => _setType(t),
+                        ),
+                      for (final ct in c.customTypes)
+                        ChoiceChip(
+                          key: Key('type-custom-${ct.id}'),
+                          avatar: Icon(customIcon(ct.icon), size: 16),
+                          label: Text(ct.name),
+                          selected:
+                              _type == EntryType.custom && _customTypeId == ct.id,
+                          onSelected: (_) =>
+                              _setType(EntryType.custom, customTypeId: ct.id),
                         ),
                     ]),
                   _field(const Key('title'), _title, 'Title', validator: _required),
@@ -352,6 +401,7 @@ class _EntryFormState extends State<EntryForm> {
                     _field(const Key('symptom'), _symptom, 'Symptom', lines: 2),
                     _field(const Key('steps'), _steps, 'Steps', lines: 3),
                   ],
+                  if (_customType case final ct?) _customFields(ct),
                   if (_hasLogins) _loginsSection(),
                   if (_hasCommands) _commandsSection(),
                   if (_isErrorFix) _linkedSection(c),
@@ -424,6 +474,46 @@ class _EntryFormState extends State<EntryForm> {
           ),
       ]),
     );
+  }
+
+  Widget _customFields(CustomType ct) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [for (final f in ct.fields) _customField(f)],
+      );
+
+  Widget _customField(CustomField f) {
+    final d = _draft(f.id!);
+    final key = Key('custom-${f.id}');
+    return switch (f.kind) {
+      FieldKind.text => _field(key, d.controller, f.label),
+      FieldKind.multiline => _field(key, d.controller, f.label, lines: 3),
+      FieldKind.url => _field(key, d.controller, f.label, mono: true),
+      FieldKind.secret => Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: TextFormField(
+            key: key,
+            controller: d.controller,
+            obscureText: !d.show,
+            enableSuggestions: false,
+            autocorrect: false,
+            minLines: 1,
+            maxLines: d.show ? 6 : 1,
+            style: const TextStyle(fontFamily: monoFont),
+            decoration: InputDecoration(
+              labelText: f.label,
+              alignLabelWithHint: true,
+              suffixIcon: IconButton(
+                key: Key('custom-${f.id}-show'),
+                tooltip: d.show ? 'Hide secret' : 'Show secret',
+                icon: Icon(d.show
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined),
+                onPressed: () => setState(() => d.show = !d.show),
+              ),
+            ),
+          ),
+        ),
+    };
   }
 
   Widget _linkedSection(BrowserController c) {

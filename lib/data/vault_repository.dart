@@ -3,6 +3,15 @@ import 'package:sqlite3/sqlite3.dart';
 
 import 'models.dart';
 
+/// A custom-type problem the user can fix (duplicate name, type in use).
+/// The message never contains entry contents.
+class CustomTypeException implements Exception {
+  CustomTypeException(this.message);
+  final String message;
+  @override
+  String toString() => 'CustomTypeException: $message';
+}
+
 class VaultRepository {
   VaultRepository(this._db);
   final Database _db;
@@ -27,23 +36,27 @@ class VaultRepository {
   /// transaction. Returns the entry id.
   int saveEntry(Entry e) => _tx(() {
         final projectId = _projectId(e.projectName);
+        final customId = e.type == EntryType.custom ? e.customTypeId : null;
+        if (e.type == EntryType.custom && customId == null) {
+          throw ArgumentError('A custom entry needs a custom type');
+        }
         int id;
         if (e.id == null) {
           _db.execute(
             'INSERT INTO entries (type, title, project_id, host, url, symptom, '
-            'steps, body) VALUES (?, ?, ?, ?, ?, ?, ?, ?);',
+            'steps, body, custom_type_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);',
             [e.type.dbName, e.title, projectId, e.host, e.url, e.symptom,
-              e.steps, e.body],
+              e.steps, e.body, customId],
           );
           id = _db.lastInsertRowId;
         } else {
           id = e.id!;
           _db.execute(
             'UPDATE entries SET type = ?, title = ?, project_id = ?, host = ?, '
-            'url = ?, symptom = ?, steps = ?, body = ?, '
+            'url = ?, symptom = ?, steps = ?, body = ?, custom_type_id = ?, '
             "updated_at = datetime('now') WHERE id = ?;",
             [e.type.dbName, e.title, projectId, e.host, e.url, e.symptom,
-              e.steps, e.body, id],
+              e.steps, e.body, customId, id],
           );
           if (_db.updatedRows == 0) throw StateError('No entry with id $id');
           // Children are rewritten from scratch.
@@ -51,6 +64,27 @@ class VaultRepository {
           _db.execute('DELETE FROM commands WHERE entry_id = ?;', [id]);
           _db.execute('DELETE FROM entry_tags WHERE entry_id = ?;', [id]);
           _db.execute('DELETE FROM entry_links WHERE from_id = ?;', [id]);
+          _db.execute('DELETE FROM entry_field_values WHERE entry_id = ?;', [id]);
+        }
+
+        if (customId != null) {
+          final allowed = {
+            for (final r in _db.select(
+                'SELECT id FROM custom_fields WHERE type_id = ?;', [customId]))
+              r['id'] as int,
+          };
+          for (final f in e.fieldValues.entries) {
+            // Message holds only an id, never a value (it may be a secret).
+            if (!allowed.contains(f.key)) {
+              throw ArgumentError('Field ${f.key} is not part of this type');
+            }
+            if (f.value.isEmpty) continue;
+            _db.execute(
+              'INSERT INTO entry_field_values (entry_id, field_id, value) '
+              'VALUES (?, ?, ?);',
+              [id, f.key, f.value],
+            );
+          }
         }
 
         for (final l in e.logins) {
@@ -125,6 +159,13 @@ class VaultRepository {
     return Entry(
       id: id,
       type: EntryType.fromDb(r['type'] as String),
+      customTypeId: r['custom_type_id'] as int?,
+      fieldValues: {
+        for (final v in _db.select(
+            'SELECT field_id, value FROM entry_field_values '
+            'WHERE entry_id = ?;', [id]))
+          if (v['value'] != null) v['field_id'] as int: v['value'] as String,
+      },
       title: r['title'] as String,
       projectName: r['project_name'] as String?,
       host: r['host'] as String?,
@@ -176,19 +217,28 @@ class VaultRepository {
       v == null ? null : DateTime.tryParse('${v as String}Z'.replaceFirst(' ', 'T'));
 
   /// Entries for the list pane, optionally filtered. Sorted by title.
-  List<EntrySummary> listEntries({EntryType? type, String? projectName}) {
+  List<EntrySummary> listEntries({
+    EntryType? type,
+    int? customTypeId,
+    String? projectName,
+  }) {
     final where = <String>[];
     final args = <Object?>[];
     if (type != null) {
       where.add('e.type = ?');
       args.add(type.dbName);
     }
+    if (customTypeId != null) {
+      where.add('e.custom_type_id = ?');
+      args.add(customTypeId);
+    }
     if (projectName != null) {
       where.add('p.name = ?');
       args.add(projectName);
     }
     return _summaries(
-      'SELECT e.id, e.type, e.title, p.name AS project_name FROM entries e '
+      'SELECT e.id, e.type, e.title, e.custom_type_id, p.name AS project_name '
+      'FROM entries e '
       'LEFT JOIN projects p ON p.id = e.project_id '
       '${where.isEmpty ? '' : 'WHERE ${where.join(' AND ')}'} '
       'ORDER BY e.title COLLATE NOCASE, e.id;',
@@ -203,6 +253,7 @@ class VaultRepository {
             type: EntryType.fromDb(r['type'] as String),
             title: r['title'] as String,
             projectName: r['project_name'] as String?,
+            customTypeId: r['custom_type_id'] as int?,
           ),
       ];
 
@@ -252,7 +303,7 @@ class VaultRepository {
         .join(' ');
     if (terms.isEmpty) return const [];
     return _summaries(
-      'SELECT e.id, e.type, e.title, p.name AS project_name '
+      'SELECT e.id, e.type, e.title, e.custom_type_id, p.name AS project_name '
       'FROM search_index s JOIN entries e ON e.id = s.rowid '
       'LEFT JOIN projects p ON p.id = e.project_id '
       'WHERE search_index MATCH ? ORDER BY rank;',
@@ -265,7 +316,15 @@ class VaultRepository {
   void _reindex(int id) {
     final e = _load(id);
     if (e == null) return;
+    // Custom values count, except secret fields.
+    final searchable = {
+      for (final r in _db.select(
+          "SELECT id FROM custom_fields WHERE kind != 'secret';"))
+        r['id'] as int,
+    };
     final parts = <String?>[
+      for (final f in e.fieldValues.entries)
+        if (searchable.contains(f.key)) f.value,
       e.body, e.symptom, e.steps, e.host, e.url, e.projectName,
       ...e.tags,
       for (final l in e.logins) ...[l.label, l.username, l.remark],
@@ -278,4 +337,132 @@ class VaultRepository {
       [id, e.title, content],
     );
   }
+
+  // -------------------------------------------------------- custom types
+
+  List<CustomType> listCustomTypes() => [
+        for (final r in _db.select(
+            'SELECT id FROM custom_types ORDER BY position, id;'))
+          getCustomType(r['id'] as int)!,
+      ];
+
+  CustomType? getCustomType(int id) {
+    final rows = _db.select('SELECT * FROM custom_types WHERE id = ?;', [id]);
+    if (rows.isEmpty) return null;
+    final r = rows.first;
+    return CustomType(
+      id: id,
+      name: r['name'] as String,
+      icon: r['icon'] as String,
+      fields: [
+        for (final f in _db.select(
+            'SELECT * FROM custom_fields WHERE type_id = ? '
+            'ORDER BY position, id;', [id]))
+          CustomField(
+            id: f['id'] as int,
+            label: f['label'] as String,
+            kind: FieldKind.fromDb(f['kind'] as String),
+          ),
+      ],
+    );
+  }
+
+  /// Creates (id == null) or updates a custom type and its fields.
+  /// Fields with an id are updated, fields without one are added, and fields
+  /// left out are removed together with their saved values. Afterwards every
+  /// entry of the type is re-indexed, so a removed field or a field changed
+  /// to "secret" immediately leaves the search index.
+  int saveCustomType(CustomType t) => _tx(() {
+        final name = t.name.trim();
+        if (name.isEmpty) throw CustomTypeException('Give the type a name.');
+        for (final f in t.fields) {
+          if (f.label.trim().isEmpty) {
+            throw CustomTypeException('Every field needs a name.');
+          }
+        }
+        final clash = _db.select(
+          'SELECT id FROM custom_types WHERE name = ? AND id IS NOT ?;',
+          [name, t.id],
+        );
+        if (clash.isNotEmpty) {
+          throw CustomTypeException('A type called "$name" already exists.');
+        }
+
+        int id;
+        if (t.id == null) {
+          final pos = _db.select(
+              'SELECT COALESCE(MAX(position), -1) + 1 AS p FROM custom_types;')
+              .first['p'] as int;
+          _db.execute(
+            'INSERT INTO custom_types (name, icon, position) VALUES (?, ?, ?);',
+            [name, t.icon, pos],
+          );
+          id = _db.lastInsertRowId;
+        } else {
+          id = t.id!;
+          _db.execute(
+              'UPDATE custom_types SET name = ?, icon = ? WHERE id = ?;',
+              [name, t.icon, id]);
+          if (_db.updatedRows == 0) throw StateError('No custom type $id');
+          final keep = t.fields.map((f) => f.id).whereType<int>().toList();
+          final existing = [
+            for (final r in _db.select(
+                'SELECT id FROM custom_fields WHERE type_id = ?;', [id]))
+              r['id'] as int,
+          ];
+          if (keep.any((k) => !existing.contains(k))) {
+            throw ArgumentError('A field does not belong to this type');
+          }
+          for (final f in existing.where((f) => !keep.contains(f))) {
+            _db.execute('DELETE FROM custom_fields WHERE id = ?;', [f]);
+          }
+        }
+
+        for (var i = 0; i < t.fields.length; i++) {
+          final f = t.fields[i];
+          if (f.id == null) {
+            _db.execute(
+              'INSERT INTO custom_fields (type_id, label, kind, position) '
+              'VALUES (?, ?, ?, ?);',
+              [id, f.label.trim(), f.kind.dbName, i],
+            );
+          } else {
+            _db.execute(
+              'UPDATE custom_fields SET label = ?, kind = ?, position = ? '
+              'WHERE id = ?;',
+              [f.label.trim(), f.kind.dbName, i, f.id],
+            );
+          }
+        }
+
+        for (final r in _db.select(
+            'SELECT id FROM entries WHERE custom_type_id = ?;', [id])) {
+          _reindex(r['id'] as int);
+        }
+        return id;
+      });
+
+  int countEntriesOfCustomType(int id) => _db.select(
+        'SELECT count(*) AS n FROM entries WHERE custom_type_id = ?;',
+        [id],
+      ).first['n'] as int;
+
+  /// How many entries have a saved value for this field (used to warn before
+  /// a field is removed).
+  int countFieldValues(int fieldId) => _db.select(
+        'SELECT count(*) AS n FROM entry_field_values WHERE field_id = ?;',
+        [fieldId],
+      ).first['n'] as int;
+
+  /// Deletes a type with no entries. Refuses otherwise, so entries are never
+  /// lost by accident.
+  void deleteCustomType(int id) => _tx(() {
+        final n = countEntriesOfCustomType(id);
+        if (n > 0) {
+          throw CustomTypeException(
+              'This type is used by $n ${n == 1 ? 'entry' : 'entries'}. '
+              'Delete those first.');
+        }
+        _db.execute('DELETE FROM custom_types WHERE id = ?;', [id]);
+      });
 }

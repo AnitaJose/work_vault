@@ -12,17 +12,30 @@ class BrowserController extends ChangeNotifier {
   final VaultRepository repo;
 
   EntryType? type;
+
+  /// Set while a custom type is chosen in the sidebar ([type] is then null).
+  int? customTypeId;
   String? project;
   String query = '';
   List<EntrySummary> results = const [];
   List<Project> projects = const [];
+  List<CustomType> customTypes = const [];
   Entry? selected;
 
   bool get isSearching => query.isNotEmpty;
-  bool get isAll => type == null && project == null && !isSearching;
+  bool get isAll =>
+      type == null && customTypeId == null && project == null && !isSearching;
+
+  CustomType? customTypeOf(int? id) {
+    for (final t in customTypes) {
+      if (t.id == id) return t;
+    }
+    return null;
+  }
 
   void showAll() {
     type = null;
+    customTypeId = null;
     project = null;
     query = '';
     _reload();
@@ -30,6 +43,15 @@ class BrowserController extends ChangeNotifier {
 
   void showType(EntryType t) {
     type = t;
+    customTypeId = null;
+    project = null;
+    query = '';
+    _reload();
+  }
+
+  void showCustomType(int id) {
+    type = null;
+    customTypeId = id;
     project = null;
     query = '';
     _reload();
@@ -37,6 +59,7 @@ class BrowserController extends ChangeNotifier {
 
   void showProject(String name) {
     type = null;
+    customTypeId = null;
     project = name;
     query = '';
     _reload();
@@ -49,6 +72,7 @@ class BrowserController extends ChangeNotifier {
     query = q;
     if (q.isNotEmpty) {
       type = null;
+      customTypeId = null;
       project = null;
     }
     _reload();
@@ -62,6 +86,7 @@ class BrowserController extends ChangeNotifier {
   /// Jump to an entry from anywhere (e.g. a linked server).
   void openEntry(int id) {
     type = null;
+    customTypeId = null;
     project = null;
     query = '';
     selected = repo.getEntry(id);
@@ -77,6 +102,7 @@ class BrowserController extends ChangeNotifier {
     _reload();
     if (!results.any((r) => r.id == id)) {
       type = null;
+      customTypeId = null;
       project = null;
       query = '';
       _reload();
@@ -90,6 +116,22 @@ class BrowserController extends ChangeNotifier {
     _reload();
   }
 
+  /// Creates or updates a custom type (see [VaultRepository.saveCustomType];
+  /// may throw [CustomTypeException]) and refreshes the sidebar and list.
+  int saveCustomType(CustomType t) {
+    final id = repo.saveCustomType(t);
+    _reload();
+    return id;
+  }
+
+  /// May throw [CustomTypeException] if entries still use the type.
+  void deleteCustomType(int id) {
+    repo.deleteCustomType(id);
+    _reload();
+  }
+
+  int countFieldValues(int fieldId) => repo.countFieldValues(fieldId);
+
   String? titleOf(int id) => repo.getEntry(id)?.title;
 
   /// Re-reads everything (call after the data changed).
@@ -97,6 +139,11 @@ class BrowserController extends ChangeNotifier {
 
   void _reload() {
     projects = repo.listProjects();
+    customTypes = repo.listCustomTypes();
+    // The custom type being viewed may have just been deleted.
+    if (customTypeId != null && customTypeOf(customTypeId) == null) {
+      customTypeId = null;
+    }
     // The project being viewed may have just disappeared (its last entry
     // was moved or deleted).
     if (project != null && !projects.any((p) => p.name == project)) {
@@ -104,7 +151,8 @@ class BrowserController extends ChangeNotifier {
     }
     results = isSearching
         ? repo.search(query)
-        : repo.listEntries(type: type, projectName: project);
+        : repo.listEntries(
+            type: type, customTypeId: customTypeId, projectName: project);
     final s = selected;
     if (s != null) selected = repo.getEntry(s.id!);
     notifyListeners();

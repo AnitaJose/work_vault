@@ -216,7 +216,7 @@ void main() {
       expect(files.length, 1);
       // It opens with the same password and holds the demo entries.
       final b = VaultDatabase.open(files.single, _pw);
-      expect(VaultRepository(b.db).listEntries().length, 10);
+      expect(VaultRepository(b.db).listEntries().length, 11);
       b.close();
     });
 
