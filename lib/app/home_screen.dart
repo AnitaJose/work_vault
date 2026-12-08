@@ -13,6 +13,7 @@ import 'demo_data.dart';
 import 'entry_detail.dart';
 import 'entry_form.dart';
 import 'labels.dart';
+import 'shortcuts.dart';
 import 'type_editor.dart';
 import 'theme.dart';
 import 'url_opener.dart';
@@ -154,8 +155,8 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     return CallbackShortcuts(
       bindings: {
-        const SingleActivator(LogicalKeyboardKey.keyK, control: true): _focusSearch,
-        const SingleActivator(LogicalKeyboardKey.keyN, control: true): _openForm,
+        primaryShortcut(LogicalKeyboardKey.keyK): _focusSearch,
+        primaryShortcut(LogicalKeyboardKey.keyN): _openForm,
       },
       child: Focus(
         autofocus: true,
@@ -324,9 +325,9 @@ class _ResultsPane extends StatelessWidget {
               controller: searchText,
               focusNode: searchFocus,
               onChanged: onChanged,
-              decoration: const InputDecoration(
-                hintText: 'Search (Ctrl+K)',
-                prefixIcon: Icon(Icons.search),
+              decoration: InputDecoration(
+                hintText: 'Search (${shortcutLabel('K')})',
+                prefixIcon: const Icon(Icons.search),
                 isDense: true,
               ),
             ),
@@ -334,7 +335,7 @@ class _ResultsPane extends StatelessWidget {
           const SizedBox(width: 8),
           IconButton.filled(
             key: const Key('new'),
-            tooltip: 'New entry (Ctrl+N)',
+            tooltip: 'New entry (${shortcutLabel('N')})',
             icon: const Icon(Icons.add),
             onPressed: onNew,
           ),

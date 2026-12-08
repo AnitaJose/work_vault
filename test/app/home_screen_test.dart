@@ -197,6 +197,32 @@ void main() {
     expect(find.text('New entry'), findsOneWidget);
   });
 
+  testWidgets('on macOS, Cmd+K and Cmd+N are used and shown instead of Ctrl',
+      (t) async {
+    await start(t);
+    expect(find.text('Search (⌘K)'), findsOneWidget);
+
+    // Ctrl+K does nothing on macOS.
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.sendKeyEvent(LogicalKeyboardKey.keyK);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await t.pump();
+    final field = t.widget<TextField>(find.byKey(const Key('search')));
+    expect(field.focusNode!.hasFocus, isFalse);
+
+    await t.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+    await t.sendKeyEvent(LogicalKeyboardKey.keyK);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+    await t.pump();
+    expect(field.focusNode!.hasFocus, isTrue);
+
+    await t.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+    await t.sendKeyEvent(LogicalKeyboardKey.keyN);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+    await t.pump();
+    expect(find.text('New entry'), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
   testWidgets('Lock returns to the unlock screen and closes the database',
       (t) async {
     await start(t);

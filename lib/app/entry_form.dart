@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/models.dart';
 import 'browser_controller.dart';
 import 'labels.dart';
+import 'shortcuts.dart';
 import 'theme.dart';
 
 Future<bool> confirmDiscard(BuildContext context) async {
@@ -338,7 +339,7 @@ class _EntryFormState extends State<EntryForm> {
     final scheme = Theme.of(context).colorScheme;
     return CallbackShortcuts(
       bindings: {
-        const SingleActivator(LogicalKeyboardKey.keyS, control: true): _save,
+        primaryShortcut(LogicalKeyboardKey.keyS): _save,
       },
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),

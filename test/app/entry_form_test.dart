@@ -313,6 +313,17 @@ void main() {
     expect(repo.listEntries().single.title, 'Saved by shortcut');
   });
 
+  testWidgets('Cmd+S saves on macOS', (t) async {
+    await start(t);
+    await tapKey(t, 'new');
+    await fill(t, 'title', 'Saved by Cmd+S');
+    await t.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+    await t.sendKeyEvent(LogicalKeyboardKey.keyS);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+    await t.pump(const Duration(milliseconds: 400));
+    expect(repo.listEntries().single.title, 'Saved by Cmd+S');
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
   testWidgets('new entry starts with the current filter, suggestions fill project',
       (t) async {
     await start(t, demo: true);

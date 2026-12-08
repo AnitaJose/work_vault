@@ -1,8 +1,8 @@
 # Work Vault
 
 An offline, encrypted notes app for work details: servers, service logins,
-error fixes, commands, links and notes. It runs as a Flutter desktop app on
-Linux (Ubuntu). Android and iOS may come later.
+error fixes, commands, links and notes. It is a Flutter desktop app for
+Linux (Ubuntu) and macOS.
 
 Everything stays in one encrypted file on your computer. The app has no
 account and no cloud sync, and it never touches the network (the fonts are
@@ -16,7 +16,8 @@ bundled with it).
   password or key, remark).
 - **Projects and tags** on every entry, plus a customizable sidebar.
 - **Full-text search** (Ctrl+K). Passwords are never added to the search index.
-- **Keyboard shortcuts:** Ctrl+K to search, Ctrl+N for a new entry.
+- **Keyboard shortcuts:** Ctrl+K to search, Ctrl+N for a new entry, Ctrl+S
+  to save (⌘K, ⌘N and ⌘S on macOS).
 - **Copy buttons** for passwords, commands, hosts and URLs.
 - **Backup and restore** of the encrypted vault file.
 
@@ -42,7 +43,7 @@ bundled with it).
 
 To report a security problem, see [SECURITY.md](SECURITY.md).
 
-## Build and run
+## Build and run on Linux
 
 You need the [Flutter SDK](https://docs.flutter.dev/get-started/install/linux)
 (Dart 3.14 or newer) and the Linux desktop build tools that Flutter lists for
@@ -78,6 +79,46 @@ tool/install_linux.sh --uninstall   # remove the program, icon and launcher
 ```
 
 The script never reads, moves or deletes your vault or backups.
+
+## Build and run on macOS
+
+macOS apps can only be built on a Mac. You need:
+
+- [Xcode](https://apps.apple.com/app/xcode/id497799835) (free from the App
+  Store). Open it once to accept the licence, then run
+  `xcode-select --install` for the command-line tools.
+- [CocoaPods](https://guides.cocoapods.org/using/getting-started.html)
+  (`brew install cocoapods`).
+- The [Flutter SDK](https://docs.flutter.dev/get-started/install/macos).
+
+Run `flutter doctor` to check that everything is set up. Then:
+
+```bash
+git clone https://github.com/AnitaJose/work_vault.git
+cd work_vault
+flutter pub get
+WORK_VAULT_DEMO=1 flutter run -d macos   # try it with fake data
+```
+
+To build the app:
+
+```bash
+flutter build macos
+```
+
+The app is at `build/macos/Build/Products/Release/work_vault.app`. Drag it
+into your Applications folder. In the Dock and the menu bar it is called
+"Work Vault". The vault is stored in
+`~/Library/Application Support/com.example.workVault/`.
+
+The app is not signed with an Apple Developer ID. An app you build yourself
+opens normally. If you copy it to another Mac, macOS will say it "cannot be
+opened because the developer cannot be verified". To open it anyway,
+right-click the app, choose **Open**, then click **Open** again. You only
+need to do this once.
+
+The macOS app runs without the App Sandbox, so that backups and restores can
+use any folder. Like the Linux version, it makes no network connections.
 
 ## Tests
 
