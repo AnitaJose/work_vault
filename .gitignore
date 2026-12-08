@@ -57,3 +57,6 @@ app.*.map.json
 backups/
 .env
 .claude/settings.local.json
+
+# Personal working notes for Claude Code (kept locally, not published)
+CLAUDE.md
